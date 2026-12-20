@@ -27,6 +27,8 @@ class DataStore(val preferences: Preferences): PreferenceDataStore()
 		preferences.rumbleEnabledKey -> preferences.rumbleEnabled
 		preferences.motionEnabledKey -> preferences.motionEnabled
 		preferences.buttonHapticEnabledKey -> preferences.buttonHapticEnabled
+		preferences.onScreenControlsEnabledKey -> preferences.onScreenControlsEnabled
+		preferences.touchpadOnlyEnabledKey -> preferences.touchpadOnlyEnabled
 		else -> defValue
 	}
 
@@ -39,6 +41,8 @@ class DataStore(val preferences: Preferences): PreferenceDataStore()
 			preferences.rumbleEnabledKey -> preferences.rumbleEnabled = value
 			preferences.motionEnabledKey -> preferences.motionEnabled = value
 			preferences.buttonHapticEnabledKey -> preferences.buttonHapticEnabled = value
+			preferences.onScreenControlsEnabledKey -> preferences.onScreenControlsEnabled = value
+			preferences.touchpadOnlyEnabledKey -> preferences.touchpadOnlyEnabled = value
 		}
 	}
 
@@ -122,6 +126,20 @@ class SettingsFragment: PreferenceFragmentCompat(), TitleFragment
 		preferenceScreen.findPreference<ListPreference>(getString(R.string.preferences_codec_key))?.let {
 			it.entryValues = Preferences.codecAll.map { codec -> codec.value }.toTypedArray()
 			it.entries = Preferences.codecAll.map { codec -> getString(codec.title) }.toTypedArray()
+		}
+
+		// On-screen controls and touchpad-only are mutually exclusive, as in the stream overlay
+		val onScreenControlsPreference = preferenceScreen.findPreference<SwitchPreference>(getString(R.string.preferences_on_screen_controls_enabled_key))
+		val touchpadOnlyPreference = preferenceScreen.findPreference<SwitchPreference>(getString(R.string.preferences_touchpad_only_enabled_key))
+		onScreenControlsPreference?.setOnPreferenceChangeListener { _, newValue ->
+			if(newValue == true)
+				touchpadOnlyPreference?.isChecked = false
+			true
+		}
+		touchpadOnlyPreference?.setOnPreferenceChangeListener { _, newValue ->
+			if(newValue == true)
+				onScreenControlsPreference?.isChecked = false
+			true
 		}
 
 		val registeredHostsPreference = preferenceScreen.findPreference<Preference>("registered_hosts")

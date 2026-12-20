@@ -77,7 +77,10 @@ class StreamActivity : AppCompatActivity()
 
 		WindowCompat.setDecorFitsSystemWindows(window, false)
 		insetsController = WindowCompat.getInsetsController(window, window.decorView)
-		insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+		// Transient bars (BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE) don't change the app's insets
+		// on Android 11+, so the listener below never saw them and the overlay could not be opened.
+		// With BEHAVIOR_DEFAULT a swipe really shows the bars; hideSystemUIRunnable hides them again.
+		insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
 
 		ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { _, insets ->
 			val systemBars = insets.isVisible(WindowInsetsCompat.Type.systemBars())

@@ -105,6 +105,8 @@
     <string name="display_hosts_empty_discovery_on_info">No consoles added or discovered.</string>
     <string name="stream_on_screen_controls">On-Screen Controls</string>
     <string name="stream_touchpad_only">Touchpad only</string>
+    <string name="preferences_on_screen_controls_enabled_summary">Show touch buttons and sticks over the stream</string>
+    <string name="preferences_touchpad_only_enabled_summary">Show only a touchpad over the stream instead of the full on-screen controls</string>
 
     <!-- Don't localize these -->
     <string name="preferences_discovery_enabled_key">discovery_enabled</string>
