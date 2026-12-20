@@ -8,11 +8,21 @@
 #include <media/NdkMediaFormat.h>
 #include <android/native_window_jni.h>
 
+#include <stdint.h>
 #include <string.h>
 
 #define INPUT_BUFFER_TIMEOUT_MS 10
 
 static void *android_chiaki_video_decoder_output_thread_func(void *user);
+
+static AMediaFormat *create_base_format(AndroidChiakiVideoDecoder *decoder, const char *mime)
+{
+	AMediaFormat *format = AMediaFormat_new();
+	AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, mime);
+	AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_WIDTH, decoder->target_width);
+	AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_HEIGHT, decoder->target_height);
+	return format;
+}
 
 ChiakiErrorCode android_chiaki_video_decoder_init(AndroidChiakiVideoDecoder *decoder, ChiakiLog *log, int32_t target_width, int32_t target_height, ChiakiCodec codec)
 {
@@ -97,20 +107,46 @@ void android_chiaki_video_decoder_set_surface(AndroidChiakiVideoDecoder *decoder
 		goto error_surface;
 	}
 
-	AMediaFormat *format = AMediaFormat_new();
-	AMediaFormat_setString(format, AMEDIAFORMAT_KEY_MIME, mime);
-	AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_WIDTH, decoder->target_width);
-	AMediaFormat_setInt32(format, AMEDIAFORMAT_KEY_HEIGHT, decoder->target_height);
+	AMediaFormat *format = create_base_format(decoder, mime);
 
-	media_status_t r = AMediaCodec_configure(decoder->codec, format, decoder->window, NULL, 0);
-	if(r != AMEDIA_OK)
+	// Ask for low-latency decoding. Without these keys many hardware decoders
+	// (Qualcomm in particular) hold back several frames before outputting one,
+	// which is felt as input lag. String keys are used so this builds for minSdk 24;
+	// decoders ignore keys they do not know.
+	AMediaFormat *ll_format = create_base_format(decoder, mime);
+	AMediaFormat_setInt32(ll_format, "low-latency", 1); // MediaFormat.KEY_LOW_LATENCY (Android 11+)
+	AMediaFormat_setInt32(ll_format, "priority", 0); // MediaFormat.KEY_PRIORITY: realtime
+	AMediaFormat_setInt32(ll_format, "operating-rate", INT16_MAX); // MediaFormat.KEY_OPERATING_RATE: run decoder at max clocks
+	AMediaFormat_setInt32(ll_format, "vendor.qti-ext-dec-low-latency.enable", 1); // Qualcomm
+	AMediaFormat_setInt32(ll_format, "vendor.qti-ext-dec-picture-order.enable", 1); // Qualcomm: output in decode order
+
+	media_status_t r = AMediaCodec_configure(decoder->codec, ll_format, decoder->window, NULL, 0);
+	if(r == AMEDIA_OK)
+		r = AMediaCodec_start(decoder->codec);
+	AMediaFormat_delete(ll_format);
+	if(r == AMEDIA_OK)
+		CHIAKI_LOGI(decoder->log, "Video decoder started with low-latency options");
+	else
 	{
-		CHIAKI_LOGE(decoder->log, "AMediaCodec_configure() failed: %d", (int)r);
-		AMediaFormat_delete(format);
-		goto error_codec;
+		// Some decoders reject e.g. the operating rate. Start over with a fresh codec and the plain format.
+		CHIAKI_LOGW(decoder->log, "Video decoder with low-latency options failed: %d, retrying without them", (int)r);
+		AMediaCodec_delete(decoder->codec);
+		decoder->codec = AMediaCodec_createDecoderByType(mime);
+		if(!decoder->codec)
+		{
+			CHIAKI_LOGE(decoder->log, "Failed to re-create AMediaCodec for mime type %s", mime);
+			AMediaFormat_delete(format);
+			goto error_surface;
+		}
+		r = AMediaCodec_configure(decoder->codec, format, decoder->window, NULL, 0);
+		if(r != AMEDIA_OK)
+		{
+			CHIAKI_LOGE(decoder->log, "AMediaCodec_configure() failed: %d", (int)r);
+			AMediaFormat_delete(format);
+			goto error_codec;
+		}
+		r = AMediaCodec_start(decoder->codec);
 	}
-
-	r = AMediaCodec_start(decoder->codec);
 	AMediaFormat_delete(format);
 	if(r != AMEDIA_OK)
 	{
